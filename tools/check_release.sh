@@ -76,9 +76,10 @@ if [ "$OFFLINE" = "1" ]; then
   skip "git am against upstream (--offline)"
 elif ! command -v git >/dev/null 2>&1; then
   skip "git am against upstream (no git here)"
-elif [ -d "$D/.git" ]; then
-  skip "git am against upstream (this is a git checkout of the applied tree) - for the series proof: cp -a . /tmp/x && cd /tmp/x && ./tools/check_release.sh"
 else
+  # This runs whether or not the release sits in a git checkout: it clones upstream fresh and applies only
+  # `patches/`, so it proves the SERIES, not this tree. That is exactly the check a reader of the repository
+  # wants, so there is no reason to skip it in a clone.
   T=$(mktemp -d)
   if git clone -q --depth 1 --branch v0.2.34 https://github.com/Niko1221/Strata "$T/upstream" 2>/dev/null; then
     ( cd "$T/upstream" && git config user.email v@local && git config user.name v \
