@@ -77,7 +77,7 @@ if [ "$OFFLINE" = "1" ]; then
 elif ! command -v git >/dev/null 2>&1; then
   skip "git am against upstream (no git here)"
 elif [ -d "$D/.git" ]; then
-  skip "git am against upstream (this checkout is already the applied tree; use tools/verify_release_series.sh in the project)"
+  skip "git am against upstream (this is a git checkout of the applied tree) - for the series proof: cp -a . /tmp/x && cd /tmp/x && ./tools/check_release.sh"
 else
   T=$(mktemp -d)
   if git clone -q --depth 1 --branch v0.2.34 https://github.com/Niko1221/Strata "$T/upstream" 2>/dev/null; then
