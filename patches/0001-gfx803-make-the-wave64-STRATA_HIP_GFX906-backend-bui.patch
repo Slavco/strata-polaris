@@ -1,0 +1,227 @@
+From 403b39d601b3ec8fbbd01fc634e034cdfbc63d1e Mon Sep 17 00:00:00 2001
+From: Strata gfx803 <gfx803@localhost>
+Date: Mon, 14 Dec 2026 07:22:40 +0100
+Subject: [PATCH 01/15] gfx803: make the wave64 (STRATA_HIP_GFX906) backend
+ build and link on ROCm 5.7
+
+Local port so Strata runs on 2x Radeon RX 580 (gfx803, wave64) with ROCm 5.7,
+the last ROCm line with the card's kernels. Built with:
+  -DSTRATA_HIP_GFX906=ON -DCMAKE_HIP_ARCHITECTURES=gfx803 -DSTRATA_GEOMETRY=q4_lite
+plus a force-included ROCm-5.7 compat shim header (outside the tree).
+
+Link fix (the wave64 backend does not link at 0.1.79): gdn_deferred_flush,
+gdn_step_norm_groups_deferred, kv_append_q8_groups and
+native_qsa_indexer_append_groups are defined under #if !defined(__HIPCC__) but
+called from #if !defined(STRATA_USE_HIP) sites, and this backend defines
+neither. Routed onto the fallback paths that already exist; the QSA indexer
+block is skipped including its return, so the unbatched append still runs.
+  - engine/src/core/session.cpp, engine/src/core/verify.cpp
+
+ROCm 5.7 / hipBLAS 1.x compatibility:
+  - platform/hip_compat/cublas_v2.h: guard CUDA_R_* with #ifndef so a build
+    against hipBLAS 1.x can map them to HIPBLAS_R_32F / HIPBLAS_R_16B
+  - prefill/kernels.cu, prefill/gemm.cu: the FP16 activation image and FP16
+    range check are a gfx103x rocBLAS concern; ROCm 5.7's CLR aborts creating
+
+(cherry picked from commit 25d53e3e06c480bc33829eb5f77d16d6afdde514)
+---
+ .../strata/platform/hip_compat/cublas_v2.h        |  8 ++++++++
+ engine/src/core/session.cpp                       |  6 +++---
+ engine/src/core/verify.cpp                        | 15 +++++++++++++--
+ engine/src/prefill/gemm.cu                        |  4 ++--
+ engine/src/prefill/kernels.cu                     |  8 ++++----
+ engine/src/q4lite/q4_moe_cpu.cpp                  |  6 +++++-
+ 6 files changed, 35 insertions(+), 12 deletions(-)
+
+diff --git a/engine/include/strata/platform/hip_compat/cublas_v2.h b/engine/include/strata/platform/hip_compat/cublas_v2.h
+index e45a0b11e..04955ddef 100644
+--- a/engine/include/strata/platform/hip_compat/cublas_v2.h
++++ b/engine/include/strata/platform/hip_compat/cublas_v2.h
+@@ -18,9 +18,17 @@
+ #define CUBLAS_OP_T HIPBLAS_OP_T
+ #define CUBLAS_GEMM_DEFAULT HIPBLAS_GEMM_DEFAULT
+ #define CUBLAS_COMPUTE_32F HIPBLAS_COMPUTE_32F
++// #ifndef so a build against an older hipBLAS can pre-empt these: hipBLAS 1.x (ROCm 5.x) has no
++// unified hipDataType - hipblasGemmEx() takes hipblasDatatype_t values, and bfloat16 is HIPBLAS_R_16B.
++#ifndef CUDA_R_32F
+ #define CUDA_R_32F HIP_R_32F
++#endif
++#ifndef CUDA_R_16F
+ #define CUDA_R_16F HIP_R_16F
++#endif
++#ifndef CUDA_R_16BF
+ #define CUDA_R_16BF HIP_R_16BF
++#endif
+ // rocBLAS picks its own math and workspace; the NVIDIA-only knobs are accepted and ignored
+ #define CUBLAS_DEFAULT_MATH 0
+ #define cublasSetMathMode(handle, mode) HIPBLAS_STATUS_SUCCESS
+diff --git a/engine/src/core/session.cpp b/engine/src/core/session.cpp
+index 08f2b9d20..671231a72 100644
+--- a/engine/src/core/session.cpp
++++ b/engine/src/core/session.cpp
+@@ -308,7 +308,7 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
+ }
+ 
+ bool SessionState::init_gdn_deferred(const ModelGeometry& g, int device, std::string& error) {
+-#if defined(STRATA_GPU_METAL) || defined(STRATA_USE_HIP)
++#if defined(STRATA_GPU_METAL) || defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906)   // the wave64 build has no deferred-GDN kernels
+     (void) g; (void) device; error = "deferred GDN is CUDA-only"; return false;
+ #else
+     if (gdn_defer) {
+@@ -351,7 +351,7 @@ bool SessionState::init_gdn_deferred(const ModelGeometry& g, int device, std::st
+ }
+ 
+ void SessionState::flush_gdn_deferred_layer(int64_t ordinal, void* stream) const {
+-#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
++#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906)
+     if (!gdn_defer) return;
+     if (ordinal < gdn_ord0 || ordinal >= gdn_ord0 + gdn_defer_layers) {
+         std::fprintf(stderr, "deferred GDN: layer ordinal outside session\n"); std::abort();
+@@ -369,7 +369,7 @@ void SessionState::flush_gdn_deferred(void* stream) const {
+ }
+ 
+ bool SessionState::reset_gdn_deferred(void* stream) const {
+-#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
++#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906)
+     if (gdn_defer) return cudaMemset2DAsync(gdn_defer, sizeof(strata::kernels::GdnDeferredHead), 0, sizeof(int32_t),
+                                             (size_t)gdn_alloc * gdn_defer_heads, (cudaStream_t)stream) == cudaSuccess;
+ #else
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index 3ae1af951..efe42995e 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -2818,7 +2818,11 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                         ++gg.n;
+                     }
+ #if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
++#if defined(STRATA_HIP_GFX906)                    // no deferred-GDN kernels in the wave64 build: take the plain path
++                    bool deferred = false;
++#else
+                     bool deferred = batch_gdn_deferred_on() && keep_rows;
++#endif
+                     for (int t = tb; deferred && t < te;) {
+                         const int first = t;
+                         while (t < te && brow_[t] == brow_[first]) ++t;
+@@ -2835,8 +2839,10 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                             dg.first[dg.n] = t;
+                             dg.ntok[dg.n++] = 1;
+                         }
++#if !defined(STRATA_HIP_GFX906)
+                         strata::kernels::gdn_step_norm_groups_deferred(dg, hb, (int) C, gate, beta, z_,
+                             (const float*) wnm->data, EPS, y_, (int) HK, (int) HV, cs);
++#endif
+                     } else {
+                         for (int t = tb; t < te;) {
+                             const int first = t;
+@@ -3103,7 +3109,8 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                             run_ntok[n_runs] = t - first;
+                             ++n_runs;
+                         }
+-                        if (ok && n_runs > 0) {
++#if !defined(STRATA_HIP_GFX906)                   // the wave64 build has no grouped indexer append (the kernel is
++                        if (ok && n_runs > 0) {   // CUDA-only): fall through to the unbatched path, return and all
+                             for (int r0 = 0; r0 < n_runs; r0 += QsaIndexerAppendGroups::kMax) {
+                                 QsaIndexerAppendGroups groups{};
+                                 const int r1 = std::min(n_runs, r0 + QsaIndexerAppendGroups::kMax);
+@@ -3120,6 +3127,7 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                             }
+                             return;
+                         }
++#endif
+                     }
+ #endif
+                     if (dec_batch && !g_no_batch_kv && !batch_rec_) {
+@@ -3483,7 +3491,8 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                         run_ntok[n_runs] = t - first;
+                         ++n_runs;
+                     }
+-                    if (ok && n_runs > 0) {
++#if !defined(STRATA_HIP_GFX906)                   // the wave64 build has no grouped Q8 append (CUDA-only kernel):
++                    if (ok && n_runs > 0) {            // appended_q8_groups stays false, so the plain path below runs
+                         for (int r0 = 0; r0 < n_runs; r0 += kKvAppendMaxGroups) {
+                             KvAppendQ8Groups groups{};
+                             const int r1 = std::min(n_runs, r0 + kKvAppendMaxGroups);
+@@ -3501,6 +3510,8 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                         }
+                         appended_q8_groups = true;
+                     }
++#endif
++                    }
+                 }
+ #endif
+                 if (appended_q8_groups) {
+diff --git a/engine/src/prefill/gemm.cu b/engine/src/prefill/gemm.cu
+index b1bb8ea6b..acc166a59 100644
+--- a/engine/src/prefill/gemm.cu
++++ b/engine/src/prefill/gemm.cu
+@@ -137,7 +137,7 @@ __global__ void bf16_to_f16_rows(const uint16_t* __restrict__ s, __half* __restr
+ }  // namespace
+ 
+ void gemm_set_f16_range(bool on) {
+-#if defined(__HIPCC__)
++#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+     const int v = on ? 1 : 0;
+     if (cudaMemcpyToSymbol(g_f16_range_on_g, &v, sizeof v) != cudaSuccess) {
+         std::fprintf(stderr, "prefill gemm: setting the FP16 range check failed: %s\n", cudaGetErrorString(cudaGetLastError()));
+@@ -148,7 +148,7 @@ void gemm_set_f16_range(bool on) {
+ #endif
+ }
+ bool gemm_f16_range_read(float max_abs[2], unsigned long long over[2], bool reset) {
+-#if defined(__HIPCC__)
++#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+     unsigned bits[2] = {0, 0}; unsigned long long o[2] = {0, 0};
+     if (cudaMemcpyFromSymbol(bits, g_f16_range_max_g, sizeof bits) != cudaSuccess ||
+         cudaMemcpyFromSymbol(o, g_f16_range_over_g, sizeof o) != cudaSuccess) { cudaGetLastError(); return false; }
+diff --git a/engine/src/prefill/kernels.cu b/engine/src/prefill/kernels.cu
+index aa84ec078..59d8dbaac 100644
+--- a/engine/src/prefill/kernels.cu
++++ b/engine/src/prefill/kernels.cu
+@@ -4919,8 +4919,8 @@ void kv_append(const float* K, const float* V, int64_t T, int64_t pos0, const in
+     check("kv_append");
+ }
+ void set_act_f16(bool on) {
+-#if !defined(__HIPCC__)
+-    (void) on;   // CUDA: the activation image is always BF16
++#if !defined(__HIPCC__) || defined(STRATA_HIP_GFX906)
++    (void) on;   // CUDA, and the wave64 HIP build: the activation image is always BF16
+     return;
+ #else
+     const int v = on ? 1 : 0;
+@@ -4931,7 +4931,7 @@ void set_act_f16(bool on) {
+ #endif
+ }
+ void set_f16_range(bool on) {
+-#if defined(__HIPCC__)
++#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+     const int v = on ? 1 : 0;
+     if (cudaMemcpyToSymbol(g_f16_range_on, &v, sizeof v) != cudaSuccess) {
+         std::fprintf(stderr, "prefill: setting the FP16 range check failed: %s\n", cudaGetErrorString(cudaGetLastError()));
+@@ -4942,7 +4942,7 @@ void set_f16_range(bool on) {
+ #endif
+ }
+ bool f16_range_read(float& max_abs, unsigned long long& over, bool reset) {
+-#if !defined(__HIPCC__)
++#if !defined(__HIPCC__) || defined(STRATA_HIP_GFX906)
+     (void) max_abs; (void) over; (void) reset;
+     return false;
+ #else
+diff --git a/engine/src/q4lite/q4_moe_cpu.cpp b/engine/src/q4lite/q4_moe_cpu.cpp
+index 0136d07ac..a8daa1c49 100644
+--- a/engine/src/q4lite/q4_moe_cpu.cpp
++++ b/engine/src/q4lite/q4_moe_cpu.cpp
+@@ -349,7 +349,11 @@ bool spec_avx2_supported() {
+         return false;
+ #else
+         __builtin_cpu_init();
+-        return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("f16c");
++        // ROCm 5.7's clang 17 has no "f16c" in __builtin_cpu_supports (newer clang does), so the
++        // probe cannot name it. Every CPU with AVX2 + FMA also has F16C, and the kernels below are
++        // compiled with __attribute__((target("avx2,fma,f16c"))) anyway, so the code would fail to
++        // build or run on a CPU without it. Dropping only the runtime probe keeps the same behaviour.
++        return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+ #endif
+     }();
+     return ok;
+-- 
+2.43.0
+

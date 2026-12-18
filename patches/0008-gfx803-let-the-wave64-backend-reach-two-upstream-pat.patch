@@ -1,0 +1,80 @@
+From e7c2ea9f45a10ca06fe83ec2ae75bb8d7b2656d9 Mon Sep 17 00:00:00 2001
+From: Strata gfx803 <gfx803@localhost>
+Date: Wed, 16 Dec 2026 01:06:01 +0100
+Subject: [PATCH 08/15] gfx803: let the wave64 backend reach two upstream paths
+ it was excluded from by name
+
+Two places where the wave64 (STRATA_HIP_GFX906) build is locked out of upstream work that its hardware
+can actually run. Neither is a behaviour change unless the operator asks for it.
+
+1. kernels/cuda/qsa_decode_attn.cu - query_swizzle_gfx906_device() required the literal arch name
+   "gfx906". The path it selects is the opt-in INT8 batched attention for prefill / verify / MTP
+   (STRATA_GFX906_ATTN_QUERY_SWIZZLE, with _REDUCE12 as a variant), which docs/AMD_HIP.md documents as
+   "off by default and compiled only into this build" - i.e. written for wave64 cards. Its real
+   requirements are a 64-lane wavefront and int8 KV pools; an RX 580 satisfies both (we run --kv int8),
+   and the template instantiation attn_chunk_kernel<1,false,true,true> is already present in the gfx803
+   code object (verified with nm on the shipped binary). Before this, setting the env on gfx803 logged
+   "attn-query-swizzle: active=0 ... kv_mode=1" and did nothing. Accept gfx803 beside gfx906; the
+   warpSize == 64 requirement stays.
+
+2. core/verify.cpp - the captured-graph node listing that prints kernel NAMES sits under
+   #if defined(STRATA_USE_HIP), which this backend does not define. The listing that DOES compile for
+   us resolves names via cudaFuncGetName behind #if CUDART_VERSION >= 12030, so under HIP 5.7
+   STRATA_VERIFY_NODES printed "1072 nodes: 1066 x type0" - counts with no names, which is no census at
+   all. Widen the HIP listing to STRATA_HIP_GFX906 and keep our build out of the CUDA one (both would
+   otherwise print). hipKernelNameRefByPtr is declared in ROCm 5.7's hip/hip_runtime_api.h, so this
+   compiles as-is.
+
+Both TUs pass -fsyntax-only with the production compile line. Engine behaviour with no env set is
+unchanged: the swizzle path still needs its env, and the listing still needs STRATA_VERIFY_NODES.
+
+(cherry picked from commit 04d80e04cc0d0296caa390cc490d56eb8e851a07)
+---
+ engine/src/core/verify.cpp                 | 4 ++--
+ engine/src/kernels/cuda/qsa_decode_attn.cu | 8 +++++++-
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index ea890e7b0..049317e4f 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -5063,7 +5063,7 @@ bool Verifier::capture(int T, std::string& err) {
+         err = std::string("verify: end capture: ") + cudaGetErrorString(ce);
+         return false;
+     }
+-#if defined(STRATA_USE_HIP)   // 143-amdk: the same listing on HIP (kernel names by hipKernelNameRefByPtr); STRATA_VERIFY_NODES=2 also lists the first nodes in graph order
++#if defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906)   // 143-amdk: the same listing on HIP (kernel names by hipKernelNameRefByPtr); STRATA_VERIFY_NODES=2 also lists the first nodes in graph order. The wave64 (gfx906) backend takes it too: the CUDA listing below resolves names only from CUDA 12.3, so under HIP 5.7 it printed "type0" for everything.
+     if (std::getenv("STRATA_VERIFY_NODES") != nullptr) {
+         size_t nn = 0;
+         hipGraphGetNodes(graph, nullptr, &nn);
+@@ -5102,7 +5102,7 @@ bool Verifier::capture(int T, std::string& err) {
+         std::fprintf(stderr, "\n%s\n", seq.c_str());
+     }
+ #endif
+-#if !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL)   // a CUDA debug listing (node types, kernel names)
++#if !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL) && !defined(STRATA_HIP_GFX906)   // a CUDA debug listing (node types, kernel names)
+     if (std::getenv("STRATA_VERIFY_NODES") != nullptr) {   // what the window graph holds
+         size_t nn = 0;
+         cudaGraphGetNodes(graph, nullptr, &nn);
+diff --git a/engine/src/kernels/cuda/qsa_decode_attn.cu b/engine/src/kernels/cuda/qsa_decode_attn.cu
+index 0ed741b22..ef4bdd9fd 100644
+--- a/engine/src/kernels/cuda/qsa_decode_attn.cu
++++ b/engine/src/kernels/cuda/qsa_decode_attn.cu
+@@ -2176,7 +2176,13 @@ bool query_swizzle_gfx906_device() {
+             (void) hipGetLastError();
+             return false;
+         }
+-        cached_supported = gfx_arch_is(prop.gcnArchName, "gfx906") && prop.warpSize == 64;
++        // gfx803 (Polaris / RX 570-590) port: the requirement here is a 64-lane wavefront with int8 KV
++        // pools, not the gfx906 name - the kernel is instantiated for gfx803 in this build, and Polaris
++        // shares every relevant trait with gfx906 (wave64, no WMMA, no packed byte arithmetic). The
++        // swizzle and REDUCE12 variants were written for exactly this shape (docs/AMD_HIP.md: "compiled
++        // only into this build"). Measured on 2x RX 580: see memory/RESULTS.md.
++        cached_supported = (gfx_arch_is(prop.gcnArchName, "gfx906") ||
++                            gfx_arch_is(prop.gcnArchName, "gfx803")) && prop.warpSize == 64;
+         cached_device = device;
+     }
+     return cached_supported;
+-- 
+2.43.0
+

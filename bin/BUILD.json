@@ -1,0 +1,20 @@
+{
+  "source": "release-5-prebuilt",
+  "backend": "hip",
+  "version": "0.1.84",
+  "archs": [
+    "gfx803"
+  ],
+  "vision": "cpu",
+  "lib_dirs": [
+    "/opt/rocm-5.7.0/lib"
+  ],
+  "geometry": "q4_lite",
+  "strata_release": 5,
+  "strata_commit": "c1d60ca4d",
+  "strata_base": "eb6613fa6 (Strata 0.2.34)",
+  "rocm": "5.7.31921",
+  "built": "2026-12-18",
+  "built_how": "-DSTRATA_HIP_GFX906=ON -DCMAKE_HIP_ARCHITECTURES=gfx803 -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_INKLING2=OFF, ROCm 5.7 + release/bin/strata_rocm57_shim-equivalent force-include (release/patches/strata_rocm57_shim.h)",
+  "note": "the engine this release measured: q4_lite geometry (Qwen4-35B-A3B only), 64-lane waves, no RPATH - run it with LD_LIBRARY_PATH=/opt/rocm-5.7.0/lib (release/strata.sh and bin/verify_bin.sh do). Series re-authored for release (neutral commit identity; this box's run-config snapshots dropped) - the tree is unchanged"
+}

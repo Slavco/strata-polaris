@@ -1,0 +1,49 @@
+# NOTICE — what is in this release, and whose it is
+
+This release makes **Strata** run on **AMD Polaris (gfx803: RX 570 / 580 / 590)** cards. Most of the code it
+contains is **not ours**; this file says exactly what is.
+
+## Upstream
+
+| | |
+|---|---|
+| project | **Strata** — `https://github.com/Niko1221/Strata` |
+| licence | **MIT** — `Copyright (c) 2026 Niko1221 and the Strata contributors` (the full text is in `LICENSE`) |
+| pinned commit | **`eb6613fa6`** = tag **`v0.2.34`** (Strata 0.2.34, engine 0.1.84) |
+
+`patches/0001..0015` are modifications of that source tree, applied with `git am` by `03_get_strata.sh`. They
+are distributed under the same MIT licence, with the upstream copyright notice retained.
+
+`bin/strata` and `bin/strata-vision` are **compiled builds of that MIT-licensed source tree plus the patches
+in `patches/`**. The exact source is reproducible from public sources:
+
+```sh
+git clone https://github.com/Niko1221/Strata && cd Strata
+git checkout eb6613fa6
+git am -3 <this release>/patches/0*.patch        # 15/15 apply cleanly; tools/verify_release_series.sh proves it
+```
+
+`tools/verify_release_series.sh` rebuilds that tree in a throwaway worktree and compares its **tree hash** —
+it prints `IDENTICAL` when the patches still describe the release.
+
+## This release's own work
+
+The gfx803 port itself (the wave64 backend's build/link fixes, the ROCm 5.7 compatibility shim, the kernel
+and gate changes), the one-GPU tooling, the measurement tools, the documentation, the build recipe and the
+prebuilt binaries are by the **Strata-on-Polaris contributors**, under the MIT licence above.
+
+## Third-party components inside the binaries
+
+`bin/strata` statically links code from the upstream tree only; the runtime dependencies are ROCm 5.7
+(`/opt/rocm-5.7.0` — hipBLAS + HIP runtime, not redistributed here) and the system C/C++ runtime. Upstream's
+own `notices/` directory (DFlash2: MIT, Inkling-2-Mini DFlash2: Apache-2.0, Qwen4-35B-A3B: Apache-2.0) applies
+to the parts of the source those notices cover; it ships with the source tree, not with this release.
+
+**Models are not included.** Qwen4-35B-A3B is fetched by `06_setup_model.sh` from its own publisher, under its
+own licence (Apache-2.0 per the model card) — nothing of it is redistributed here.
+
+## No warranty
+
+The engine here runs an unsupported hardware generation on an unsupported (5.7) ROCm line. It is provided
+"as is", without warranty of any kind, as the MIT licence says. The measured numbers in `README.md` are what
+this hardware did, not a promise about yours.

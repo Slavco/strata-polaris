@@ -1,0 +1,72 @@
+From 2ad4746bdd8eb523016a213da6dc321d538b49ac Mon Sep 17 00:00:00 2001
+From: Strata gfx803 <gfx803@localhost>
+Date: Mon, 14 Dec 2026 20:34:23 +0100
+Subject: [PATCH 02/15] gfx803: static-analysis follow-ups to the wave64 port
+
+Three nits found by re-reading the port with full context (no behaviour
+change on any path this build exercises):
+
+- prompt_f16() returns false under STRATA_HIP_GFX906: set_act_f16() is
+  compiled out there, so the FP16 activation image is never written. The
+  env force STRATA_HIP_PROMPT_F16=1 would have made the prefill plan
+  expect the FP16 image (gemm.set_f16_io(true)) while the kernels keep
+  writing BF16 - BF16 read as FP16 on the prompt path. Latent, opt-in.
+- the QSA indexer comment lost a word: "the return must go with the call"
+  is exactly what the guard below it does.
+- init_gdn_deferred's error said "CUDA-only"; the wave64 build is a HIP
+  build without the deferred kernels - say that instead.
+
+Also ignore the pristine *.orig copies (cublas_v2.h.orig) in .gitignore.
+
+The running binary predates this commit; the only behavioural difference
+is under STRATA_HIP_PROMPT_F16=1, which nothing sets. The next rebuild
+picks the fix up.
+
+(cherry picked from commit d1d0866b25f4fe6a7bd4ee2fc8683b3d1a972578)
+---
+ .gitignore                  | 3 +++
+ engine/src/core/session.cpp | 2 +-
+ engine/src/prefill/gemm.cu  | 3 +++
+ 3 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/.gitignore b/.gitignore
+index 5cc5fb6a7..e0728d789 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -127,3 +127,6 @@ node_modules/
+ 
+ # scratch folder of local audit scripts (never committed)
+ _tmp_audit/
++
++# pristine copies kept beside patched headers (cublas_v2.h.orig)
++*.orig
+diff --git a/engine/src/core/session.cpp b/engine/src/core/session.cpp
+index 671231a72..feafda7cb 100644
+--- a/engine/src/core/session.cpp
++++ b/engine/src/core/session.cpp
+@@ -309,7 +309,7 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
+ 
+ bool SessionState::init_gdn_deferred(const ModelGeometry& g, int device, std::string& error) {
+ #if defined(STRATA_GPU_METAL) || defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906)   // the wave64 build has no deferred-GDN kernels
+-    (void) g; (void) device; error = "deferred GDN is CUDA-only"; return false;
++    (void) g; (void) device; error = "deferred GDN is not available on this backend (no wave64 kernels)"; return false;
+ #else
+     if (gdn_defer) {
+         if (gdn_defer_device != device || gdn_defer_heads != g.ssm_v_heads || gdn_defer_layers != gdn_alloc ||
+diff --git a/engine/src/prefill/gemm.cu b/engine/src/prefill/gemm.cu
+index acc166a59..1d6bbd082 100644
+--- a/engine/src/prefill/gemm.cu
++++ b/engine/src/prefill/gemm.cu
+@@ -794,6 +794,9 @@ bool try_rocblas_f16o(void* opaque_state, const uint16_t* X, const uint16_t* W,
+ }  // namespace
+ 
+ bool prompt_f16() {
++#if defined(STRATA_HIP_GFX906)      // set_act_f16() is a no-op in the wave64 build: the FP16 activation
++    return false;                   // image is never written, so the plan must not expect it even when
++#endif                              // STRATA_HIP_PROMPT_F16=1 asks for it (it would read BF16 as FP16)
+ #if defined(__HIPCC__)
+     constexpr int kMaxDev = 64;
+     static std::atomic<int8_t> cached[kMaxDev] = {};   // 0 unknown, 1 off, 2 on
+-- 
+2.43.0
+
