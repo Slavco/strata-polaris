@@ -127,6 +127,14 @@ if [ -f "$ELOG" ]; then
 fi
 
 echo "=== 5. correctness (greedy: a failure is a real regression) ==="
+# Warm the engine first. A deploy (50 MB of files) or any large copy evicts the page cache, and the FIRST request
+# then re-reads the pack off the SSD: measured on this box, one token took 99.5 s after a deploy, q4_check hit the
+# 300 s timeout and this gate reported "did not pass" on a perfectly healthy endpoint; the very next run was
+# 4/4 at 49.7 tok/s. q4_check is a CORRECTNESS gate, not a cold-start benchmark - one throwaway request makes
+# the gate test what it means to test.
+curl -s --max-time 240 -H 'Content-Type: application/json' \
+  -d '{"model":"'"$(curl -s --max-time 5 http://127.0.0.1:8080/v1/models | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' | head -1)"'","messages":[{"role":"user","content":"hi"}],"max_tokens":1,"temperature":0}' \
+  http://127.0.0.1:8080/v1/chat/completions >/dev/null 2>&1
 timeout 300 python3 "$W/q4_check.py" 2>&1 | grep "4/4 exact" >/dev/null && ok "q4_check 4/4 exact" || bad "q4_check did not pass"
 
 echo "=== 6. the scripts all parse ==="
