@@ -18,7 +18,7 @@ two 8 GB cards, or one.
 
 | | |
 |---|---|
-| engine | `strata` 0.1.84 = **Strata 0.2.34** (tag `v0.2.34`) + this release's 15 patches |
+| engine | `strata` 0.1.84 = **Strata 0.2.34** (tag `v0.2.34`) + this release's 14 patches |
 | backend | **wave64** (`STRATA_HIP_GFX906`) retargeted to `gfx803` — *not* the wave32 HIP path, which needs RDNA |
 | toolchain | **ROCm 5.7**, the last ROCm line with gfx803 kernels |
 | model | Qwen4-35B-A3B GSQ-RCO (IQ3_S or Q3_K_XXS; the geometry is compiled in, so one binary per geometry) |
@@ -48,7 +48,7 @@ cd ~/strata-release
 ./00_check_system.sh          # OS / GPU / RAM / disk / ROCm presence        (~5 s)
 ./01_install_rocm57.sh        # ROCm 5.7 from AMD's debs into /opt/rocm-5.7.0 (~15 min, 1.5 GB download)
 ./02_preflight.sh             # the toolchain + a wave64 device compile       (~20 s)
-./03_get_strata.sh            # Strata 0.2.34 from GitHub + this release's 15 patches (~2 min)
+./03_get_strata.sh            # Strata 0.2.34 from GitHub + this release's 14 patches (~2 min)
 ./bin/verify_bin.sh           # the prebuilt engine proves itself             (~5 s)
 ./04_build_engine.sh --use-prebuilt   # installs it          (seconds; skip the 30-45 min build)
 ./05_verify_build.sh          # version / gfx803 code / family               (~5 s)
@@ -140,7 +140,7 @@ grep exact patterns.
 ./tools/check_release.sh                  # THIS RELEASE alone, in a plain checkout: manifest, binary,
                                           # series applies to upstream, no operator data, docs + skills
 ./bin/verify_bin.sh                       # the prebuilt engine: hashes, version, gfx803 code, deps
-./tools/verify_release_series.sh          # the 15 patches reproduce the tree (must print IDENTICAL)
+./tools/verify_release_series.sh          # the 14 patches reproduce the tree (must print IDENTICAL)
 ./08_verify_one_card.sh --dry-run         # the one-GPU config derives and checks
 ./tools/audit_all.sh                      # the maintenance project's full gate (tree, server, notes)
 ```

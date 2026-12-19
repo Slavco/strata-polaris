@@ -1,0 +1,81 @@
+From 748a3d450e60bf6a29d07d8f6bb00e2d5a1f7d32 Mon Sep 17 00:00:00 2001
+From: Strata gfx803 <gfx803@localhost>
+Date: Tue, 15 Dec 2026 18:52:57 +0100
+Subject: [PATCH 05/14] gfx803: the warp indexing fix (all 8 warps convert),
+ the 2 MB-aligned head q8 buffer, the window-sized scratch, and the chunked
+ head GEMV
+
+(cherry picked from commit 88fa4f526a8d7bd4b578220de4766dd93d8e8008)
+---
+ engine/src/core/native_head.cpp        | 15 ++++++++++++++-
+ engine/src/core/verify.cpp             |  2 +-
+ engine/src/kernels/cuda/native_mmvq.cu |  5 +++--
+ 3 files changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/engine/src/core/native_head.cpp b/engine/src/core/native_head.cpp
+index 81f38e410..520393a63 100644
+--- a/engine/src/core/native_head.cpp
++++ b/engine/src/core/native_head.cpp
+@@ -20,6 +20,7 @@
+ #include <stdexcept>
+ #include <vector>
+ 
++static std::vector<void*> g_head_q8_raw;
+ namespace strata::core {
+ 
+ namespace {
+@@ -334,7 +335,19 @@ bool NativeHead::load(const std::vector<std::string>& shards, int64_t n_in, int6
+             int dcur = -1; cudaGetDevice(&dcur);
+             std::fprintf(stderr, "strata generate: STRATA_HEAD_Q8_0=1: converting on device %d (q8 %.1f MiB)\n", dcur, (double) q8_blocks * 34 / 1048576.0);
+             fflush(stderr);
+-            if (cudaMalloc(&q8, (size_t) q8_blocks * 34) == cudaSuccess) {
++            // +1 page: the Q8_0 size is EXACTLY page-aligned for this geometry (64 x 34 x 248320 =
++            // 131,920 pages), so any over-read past the buffer's end lands in the unmapped next page
++            // and faults. The Q6_K head's size was not page-aligned, which is why the Q6_K head never
++            // faulted. The pad keeps every over-read inside the allocation.
++            // the Q8_0 size is page-exact for this geometry, and the buffer sits at the top of the
++            // device VA: any over-read past its end lands in the UNMAPPED next chunk and faults the
++            // context. Allocate 2 MB extra and hand the kernel a 2 MB-aligned pointer: every
++            // over-read lands inside this allocation's own tail. (gfx803 port)
++            void* q8raw = nullptr;
++            const size_t q8_bytes = (size_t) q8_blocks * 34;
++            if (cudaMalloc(&q8raw, q8_bytes + (2ull << 20)) == cudaSuccess) {
++                q8 = (void*) (((uintptr_t) q8raw + (2ull << 20) - 1) & ~((uintptr_t) (2ull << 20) - 1));
++                g_head_q8_raw.push_back(q8raw);
+                 std::fprintf(stderr, "strata generate: STRATA_HEAD_Q8_0=1: q8 allocated at %p, launching the conversion\n", q8);
+                 fflush(stderr);
+                 strata::kernels::native_q6_k_to_q8_0(weights, q8, (int) n_in, (int) n_out, nullptr);
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index 929852fe2..ea890e7b0 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -4824,7 +4824,7 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                 }
+             }
+         }
+-        if (head_ != nullptr && head_->loaded()) {
++        if (head_ != nullptr && head_->loaded() && !std::getenv("STRATA_HEAD_SKIP")) {
+             try {
+                 if (!q8_head) native_quantize_q8_1(head_mixed_ + (size_t) h0 * N, xq_ + xq_off, (int) N, HT, cs);
+                 if (!single_pass_head) {
+diff --git a/engine/src/kernels/cuda/native_mmvq.cu b/engine/src/kernels/cuda/native_mmvq.cu
+index 76aba4de0..2c41d7253 100644
+--- a/engine/src/kernels/cuda/native_mmvq.cu
++++ b/engine/src/kernels/cuda/native_mmvq.cu
+@@ -5037,10 +5037,11 @@ void native_iq4_nl_f32(const void* weights, const float* x, void* scratch_q8_1,
+ // instead of Q6_K's ~5, weights-bound and flat across the verify window's columns.
+ __global__ void native_q6_k_to_q8_0_kernel(const Q6KBlock* __restrict__ w, Q80Block* __restrict__ out,
+                                            long long total_blocks) {
+-    const long long blk = (long long) blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5);
++    const int warps_per_block = (int) blockDim.y;               // dim3(32, 8): the warp = threadIdx.y
++    const long long blk = (long long) blockIdx.x * warps_per_block + (int) threadIdx.y;
+     if (blk >= total_blocks) return;
+     const Q6KBlock* wb = w + blk;
+-    const int lane = threadIdx.x & 31;
++    const int lane = (int) threadIdx.x;                          // dim3(32, 8): threadIdx.x = the lane
+     __shared__ float smv[256];
+     const int vl = load_int_b2(wb->ql, lane);
+     const int vh = load_int_b2(wb->qh, 8 * (lane / 16) + lane % 8) >> (2 * ((lane % 16) / 8));
+-- 
+2.43.0
+

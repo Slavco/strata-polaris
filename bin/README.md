@@ -2,8 +2,8 @@
 
 This folder is the Linux analogue of the ready-made engine package Strata's own setup downloads: the
 **engine binary, the vision helper and the build stamp**, built for **gfx803 (Polaris: RX 570 / 580 / 590)**
-from **Strata 0.2.34** (commit `eb6613fa6`, engine **0.1.84**) plus this release's 15 patches
-(tip `c1d60ca4d`, geometry **`q4_lite`**).
+from **Strata 0.2.34** (commit `eb6613fa6`, engine **0.1.84**) plus this release's 14 patches
+(tip `df340ad55`, geometry **`q4_lite`**).
 
 Use it when you do not want to spend 30–45 minutes compiling — or as the reference for what the recipe in
 `04_build_engine.sh` produces. Everything else in the release works the same either way.
@@ -51,7 +51,7 @@ which is not the same as "broken", and the message says so.
 
 ```
 base        eb6613fa6   Strata 0.2.34 (tag v0.2.34), engine 0.1.84
-patches     release/patches/0001..0015  (branch gfx803-0234, tip c1d60ca4d)
+patches     release/patches/0001..0014  (branch gfx803-0234, tip df340ad55)
 configure   -DSTRATA_HIP_GFX906=ON -DCMAKE_HIP_ARCHITECTURES=gfx803 \
             -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_INKLING=OFF -DSTRATA_BUILD_INKLING2=OFF \
             -DCMAKE_CXX_FLAGS / -DCMAKE_HIP_FLAGS: -include patches/strata_rocm57_shim.h

@@ -68,9 +68,9 @@ find "$D" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 
 echo "=== 4. the patch series is complete and applies ==="
 np=$(ls "$D"/patches/0*.patch 2>/dev/null | wc -l)
-[ "$np" = "15" ] && ok "15 patches" || bad "$np patches - the release documents 15"
+[ "$np" = "14" ] && ok "14 patches" || bad "$np patches - the release documents 14"
 if [ -f "$D/patches/strata_rocm57_shim.h" ]; then ok "the ROCm 5.7 shim is present"; else bad "patches/strata_rocm57_shim.h missing"; fi
-if [ "$(grep -c "^Subject:.*PATCH 15/15" "$D"/patches/0015-*.patch 2>/dev/null)" -ge 1 ]; then ok "the series is numbered 1..15"; else bad "the patch numbering is broken"; fi
+if [ "$(grep -c "^Subject:.*PATCH 14/14" "$D"/patches/0014-*.patch 2>/dev/null)" -ge 1 ]; then ok "the series is numbered 1..14"; else bad "the patch numbering is broken"; fi
 # a real apply, when git and the network are available (the strongest check the release makes)
 if [ "$OFFLINE" = "1" ]; then
   skip "git am against upstream (--offline)"
@@ -84,7 +84,7 @@ else
   if git clone -q --depth 1 --branch v0.2.34 https://github.com/Niko1221/Strata "$T/upstream" 2>/dev/null; then
     ( cd "$T/upstream" && git config user.email v@local && git config user.name v \
       && git am -q "$D"/patches/0*.patch ) >/dev/null 2>&1 \
-      && ok "the 15 patches apply to a fresh clone of v0.2.34 ($(git -C "$T/upstream" rev-parse --short HEAD^{tree}))" \
+      && ok "the 14 patches apply to a fresh clone of v0.2.34 ($(git -C "$T/upstream" rev-parse --short HEAD^{tree}))" \
       || bad "the series does not apply to a fresh v0.2.34 clone"
   else
     skip "git am against upstream (no network / clone failed)"

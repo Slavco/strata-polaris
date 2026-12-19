@@ -21,7 +21,7 @@ here assumes a particular user name or address — substitute your own.
 
 **Working source (since session 14) = upstream Strata at the latest stable release + our patches only:**
 base **`eb6613fa6`** (tag **`v0.2.34`**, Strata 0.2.34, engine **0.1.84**), branch **`gfx803-0234`**, 15
-patches, tip **`c1d60ca4d`**. **There is no fork merge any more**: upstream has no gfx803 code
+patches, tip **`df340ad55`**. **There is no fork merge any more**: upstream has no gfx803 code
 (`git grep gfx803 eb6613fa6` is empty), the PR #8648 branch and its Inkling engine are not in the tree, and
 `git diff eb6613fa6..gfx803-0234` is the whole card support. The old branch `gfx803-latest`
 (`8c3d8e820`, engine 0.1.79) is kept for rollback; the 0.1.79 binary is `terminal/engine/strata.0.1.79`.
@@ -58,7 +58,7 @@ that pack contains IQ2 expert types (`native_experts.txt` columns 2/3 show ggml 
 git fetch https://github.com/Niko1221/Strata.git main:refs/remotes/upstream/main --tags
 git config user.email you@local; git config user.name you     # repo-local, NOT --global
 git checkout -b gfx803-<ver> <release-commit>                 # e.g. eb6613fa6 = v0.2.34
-git am -3 release/patches/0*.patch                            # our 15 patches
+git am -3 release/patches/0*.patch                            # our 14 patches
 ```
 
 Releases ≤3 merged functora's `gfx803` branch here; that is history now (D-022). The old conflict notes
@@ -1161,7 +1161,7 @@ the family with it (`scripts/price_nodes.sh`) instead of guessing from node coun
 ## The release is an artifact with a proof, and the box has an audit
 
 ```sh
-# after ANY engine commit (the series is 15 patches at tip c1d60ca4d today):
+# after ANY engine commit (the series is 15 patches at tip df340ad55 today):
 git -C $REPO format-patch eb6613fa6..gfx803-0234 -o /tmp/series     # regenerate - never hand-append
 rm -f $RELEASE/patches/0*.patch && cp /tmp/series/*.patch $RELEASE/patches/   # replace wholesale
 $WORK/verify_release_series.sh $WORK/release-polaris/patches          # must print: IDENTICAL

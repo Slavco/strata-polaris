@@ -1,0 +1,54 @@
+From a36c6d27bac7d4e7af4028467a5ec45b29ca5f36 Mon Sep 17 00:00:00 2001
+From: Strata gfx803 <gfx803@localhost>
+Date: Fri, 18 Dec 2026 11:03:41 +0100
+Subject: [PATCH 13/14] gfx803: finish the wave64 port against 0.2.34's
+ regrouped K/V append and tree16 plan
+
+The port, the MTREE harness and the two gate widenings are cherry-picked from the 8c3d8e820 series;
+upstream rewrote three of the places they touch between 0.2.30 and 0.2.34, and the cherry-pick left
+those three in a state that only a compiler could judge.  This closes them, and nothing else.
+
+* verify.cpp, the slot-run K/V append: 0.2.34 launches the Q8 append in run groups (kKvAppendMaxGroups
+  per launch, c_tb/c_te spanning a chunk) where 0.2.30 launched one window at a time.  The wave64 build
+  has no kv_append_q8_groups kernel, so the grouped block is compiled out ENTIRELY - the whole
+  `if (ok && n_runs > 0) { for (chunk) ... appended_q8_groups = true; }` - and appended_q8_groups stays
+  false, so the unbatched path below runs exactly as it does on 0.2.30.  Same for the indexer:
+  native_qsa_indexer_append_groups is CUDA-only, so the run-group loop, its `return` and the block are
+  all inside `#if !defined(STRATA_HIP_GFX906)`, and control falls through to the per-row
+  native_qsa_indexer_append_steps path.
+
+* verify.cpp, the PLE rows: 0.2.34 has two plan types (TreePlan and the 16-wide TreePlan16), so the
+  parent array this loop reads is now chosen by which slot is set, not by active_tree_ alone.
+
+Both are wave64-only in effect: STRATA_HIP_GFX906 is not defined by any CUDA or wave32 HIP build, and
+the tree16 selection is a no-op when active_tree16_ is null (its only value outside a DFlash2 tree).
+
+Engine 0.1.84, built as in the skill:
+  -DSTRATA_HIP_GFX906=ON -DCMAKE_HIP_ARCHITECTURES=gfx803 -DSTRATA_GEOMETRY=q4_lite
+---
+ engine/src/core/verify.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index 968999f75..effd73f10 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -3511,7 +3511,6 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                         appended_q8_groups = true;
+                     }
+ #endif
+-                    }
+                 }
+ #endif
+                 if (appended_q8_groups) {
+@@ -5777,6 +5776,7 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+     uint32_t ple_rows[kVerifyLongT * PLE_N_HEADS];
+     if (do_ple) {
+         if (as_tree(T)) {
++            const int32_t* tpar = active_tree16_ != nullptr ? active_tree16_->parent : active_tree_->parent;
+             for (int u = 0; u < T; ++u) {
+                 const int p1 = tpar[u];
+                 int32_t prev[2];
+-- 
+2.43.0
+

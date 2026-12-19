@@ -1,7 +1,7 @@
 From 07eebd932343b11a0dd7c73a66c589042cca6d86 Mon Sep 17 00:00:00 2001
 From: Strata gfx803 <gfx803@localhost>
 Date: Mon, 14 Dec 2026 23:54:40 +0100
-Subject: [PATCH 03/15] gfx803: down_quad_kernel - keep every lane of the
+Subject: [PATCH 03/14] gfx803: down_quad_kernel - keep every lane of the
  down-projection waves busy
 
 The MoE hit path's down projection ran as down_pair_kernel: one warp per two

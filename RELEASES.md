@@ -5,7 +5,7 @@
 **The one-GPU release, and the first release that ships a working binary.** Each RX 580 alone is a verified
 configuration; the release carries the tooling that makes it correct by construction (`bin/` with the
 verified engine, `make_1card_config.py`, `08_verify_one_card.sh`). Engine unchanged from release 4 — tip
-**`c1d60ca4d`**, **15 commits** on **`eb6613fa6`** (Strata 0.2.34, engine **0.1.84**), 15-patch series
+**`df340ad55`**, **14 commits** on **`eb6613fa6`** (Strata 0.2.34, engine **0.1.84**), 15-patch series
 verified **`IDENTICAL`**, **61 manifest files**, `deploy_release.sh` verified both copies, `audit_all.sh`
 **39 gates, 0 failures**.
 
@@ -34,7 +34,7 @@ verified **`IDENTICAL`**, **61 manifest files**, `deploy_release.sh` verified bo
   left the shipped tree (`$HOME`/`$STRATA_WORK`, and `strata.sh` reads the model folder from the config); the
   15 commits were **re-authored** to `Strata gfx803 <gfx803@localhost>` and the series no longer carries this
   box's run-config snapshots (tree `d60bba34…` → **`9e8f7884…`** by exactly those two deletions, tip
-  **`c1d60ca4d`**). `make_manifest.sh` now scans depth 3 — it had silently never hashed `skills/<name>/SKILL.md`.
+  **`df340ad55`**). `make_manifest.sh` now scans depth 3 — it had silently never hashed `skills/<name>/SKILL.md`.
 * **One-GPU coverage, measured on both cards** (`memory/RESULTS.md` 44). Each card run **alone** through
   the launcher: ready in **32 s**, **0 warnings**, `q4_check` **4/4**, the independent 14-case battery
   **14/14** (vision shapes + 4-digit OCR, SSE reassembly, a 10,517-token needle at 227/226 tok/s prefill,
@@ -102,7 +102,7 @@ verified **`IDENTICAL`**, **61 manifest files**, `deploy_release.sh` verified bo
 
 **The upstream re-base: Strata 0.2.34 (the latest stable release), our work and nothing else.**
 
-Engine tip **`c1d60ca4d`**, **15 commits** on the base **`eb6613fa6`** (tag `v0.2.34` = Strata 0.2.34,
+Engine tip **`df340ad55`**, **15 commits** on the base **`eb6613fa6`** (tag `v0.2.34` = Strata 0.2.34,
 engine **0.1.84**), **15-patch series verified `IDENTICAL` by tree hash**, manifest regenerated.
 `deploy_release.sh` ships and proves every copy; `audit_all.sh` is 30 gates.
 
@@ -133,7 +133,7 @@ engine **0.1.84**), **15-patch series verified `IDENTICAL` by tree hash**, manif
   2–3× (RESULTS 35). The finding stands; the instrument does not.
 * **Two new commits are Release 4's own porting**:
   * **`bcdec8d3e`** — the resolutions above, plus the `stage_inputs` parent selection.
-  * **`c1d60ca4d`** — three gaps 0.2.31–0.2.34 introduced for this build: `gemm_r9700.inc` was included
+  * **`df340ad55`** — three gaps 0.2.31–0.2.34 introduced for this build: `gemm_r9700.inc` was included
     **before** `<cuda_runtime.h>` so its CUDA names (`cudaGetDevice`, `cudaSuccess`, `cudaStream_t`,
     `<<<>>>`) did not exist in any HIP build (moved after the system includes); `Gemm::bf16_out()`
     called `try_hipblaslt_bf16_out()` under `__HIPCC__` while that function is compiled only under

@@ -1,7 +1,7 @@
 From 3db00ed11dbee37163d6e871f954f2e2ce6e1c35 Mon Sep 17 00:00:00 2001
 From: Strata gfx803 <gfx803@localhost>
 Date: Tue, 15 Dec 2026 11:33:41 +0100
-Subject: [PATCH 04/15] gfx803: the head -> Q8_0 conversion
+Subject: [PATCH 04/14] gfx803: the head -> Q8_0 conversion
  (STRATA_HEAD_Q8_0=1, opt-in) + the single-pass head scratch fix
 
 - native_q6_k_to_q8_0: one warp per Q6_K block, the same bit walk as q6_q8_dot, the

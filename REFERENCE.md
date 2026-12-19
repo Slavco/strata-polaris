@@ -271,7 +271,7 @@ $HOME/inferencepolaris/
 strata.sh              the launcher (start/shared/stop/status)
 07_calibrate_and_verify.sh  the tuner + the cold bench + the split balance + the /proc checks
 08_verify_one_card.sh  the one-GPU configuration: derive, start, q4_check, restore (--dry-run for the audit)
-patches/               the 15 gfx803 commits as git-am patches + the ROCm 5.7 shim
+patches/               the 14 gfx803 commits as git-am patches + the ROCm 5.7 shim
 bin/                   the verified prebuilt engine: strata, strata-vision, BUILD.json, SHA256SUMS, ldd.txt,
                        verify_bin.sh (+ README) - `04 --use-prebuilt` installs it, the audit proves it is current
 README.md              the front door: pitch, requirements, quick start, by-hand build, how to check it works
@@ -362,18 +362,18 @@ allocation traces + the dump), `88fa4f526` (the warp indexing fix + the 2 MB-ali
 (the Q3_K_XXS catalog entry), `1dddc84d1` (the served-geometry kernel bench), `e38fca5b4` (`run_tree`
 takes a layer split), `8646d850e` (`STRATA_MTREE`) and `6f7944aeb` (the DFlash2 head check). Two commits exist only in
 Release 4: `bcdec8d3e` (the port re-resolved against 0.2.34's run-grouped K/V + indexer append and its
-`TreePlan16`) and `c1d60ca4d` (the gfx8 `v_fma_mix` guard and the hipBLASLt / include-order fixes
+`TreePlan16`) and `df340ad55` (the gfx8 `v_fma_mix` guard and the hipBLASLt / include-order fixes
 0.2.31–0.2.34 need). `c93422a55` (the device-side top-2 producer) was **not carried**: upstream
 restructured the whole MTP capture path (`record_step_body`) and added its own device-side top-4
 producer, so the instrument would have had to be re-implemented on a hot path; its finding (the draft
 fork loses by 2–3×) stands and is recorded in RESULTS 35. The base is **`eb6613fa6`** = Strata
-**0.2.34**, engine **0.1.84**, tip **`c1d60ca4d`**.
+**0.2.34**, engine **0.1.84**, tip **`df340ad55`**.
 
 Reproduce the verified tree exactly: `git clone https://github.com/Niko1221/Strata`, `git checkout
 eb6613fa6`, then `git am -3 patches/0*.patch` — `verify_release_series.sh` proves the result's tree hash is
 `IDENTICAL` to the verified tip — and that was checked twice: on the box (git worktree over the shared
 object store) and **independently**, from a fresh `git clone --depth 1 --branch v0.2.34` on another machine
-(`9e8f788420fed4086efb9e670ce72ed4a79f073d` both times).
+(`52f5e60dfed4086efb9e670ce72ed4a79f073d` both times).
 
 **No git bundle at Release 4.** Releases 2–3 shipped `strata-polaris.bundle`; the box's checkout is a
 `blob:none` *partial* clone (it was cloned with `--filter=blob:none`), and `git bundle create` there exits 0

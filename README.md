@@ -14,11 +14,11 @@ or **from one card at ~31 tok/s**.
 
 | | |
 |---|---|
-| engine | **Strata 0.2.34** (tag `v0.2.34` = `eb6613fa6`, engine **0.1.84**) + **15 patches**, tree `9e8f7884` |
+| engine | **Strata 0.2.34** (tag `v0.2.34` = `eb6613fa6`, engine **0.1.84**) + **14 patches**, tree 52f5e60d |
 | backend | **wave64** (`STRATA_HIP_GFX906`) retargeted to `gfx803` — *not* upstream's wave32 path |
 | toolchain | **ROCm 5.7** (the last line with Polaris kernels), extracted to `/opt/rocm-5.7.0` |
 | verified | `q4_check` **4/4**, an independent **14-case battery 14/14** (vision, SSE, 10.5k needle, concurrency), on **two cards and on either card alone** |
-| ships | `bin/` (prebuilt engine), `patches/` (15 commits + the ROCm 5.7 shim), `tools/`, `skills/` for AI agents, `GUIDE.md`, `REFERENCE.md` |
+| ships | `bin/` (prebuilt engine), `patches/` (14 commits + the ROCm 5.7 shim), `tools/`, `skills/` for AI agents, `GUIDE.md`, `REFERENCE.md` |
 
 **Contents** — [Requirements](#requirements) · [Quick start](#quick-start-the-20-minute-path) ·
 [Build it by hand](#build-it-by-hand-no-scripts) · [Check it works](#check-it-works-2-minutes) ·
@@ -61,7 +61,7 @@ with the reasoning.
 # 2. prove the toolchain can build gfx803 code BEFORE the long build (~20 s)
 ./02_preflight.sh
 
-# 3. Strata 0.2.34 from GitHub + this release's 15 patches (tree hash verified)
+# 3. Strata 0.2.34 from GitHub + this release's 14 patches (tree hash verified)
 ./03_get_strata.sh
 
 # 4. the engine: install the prebuilt one (seconds) or build it (30-45 min)
@@ -160,7 +160,7 @@ cold prefill **375 tok/s at 91.9k tokens**, expert-cache hit **99.9%**, both car
 startup log. On one card: **31.2 tok/s** and 86% cache hit. The full tables are in
 [`REFERENCE.md`](REFERENCE.md).
 
-`tools/check_release.sh` is the one to trust before anything else — it also verifies that the 15 patches still
+`tools/check_release.sh` is the one to trust before anything else — it also verifies that the 14 patches still
 apply to a fresh `v0.2.34` clone and print the same tree hash.
 
 ---

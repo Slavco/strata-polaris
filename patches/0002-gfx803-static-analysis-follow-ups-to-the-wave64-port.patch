@@ -1,7 +1,7 @@
 From 2ad4746bdd8eb523016a213da6dc321d538b49ac Mon Sep 17 00:00:00 2001
 From: Strata gfx803 <gfx803@localhost>
 Date: Mon, 14 Dec 2026 20:34:23 +0100
-Subject: [PATCH 02/15] gfx803: static-analysis follow-ups to the wave64 port
+Subject: [PATCH 02/14] gfx803: static-analysis follow-ups to the wave64 port
 
 Three nits found by re-reading the port with full context (no behaviour
 change on any path this build exercises):

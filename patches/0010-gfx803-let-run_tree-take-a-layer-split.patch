@@ -1,0 +1,81 @@
+From 84e247e72dad5d1ce9cea5ced508f97fece6ccc8 Mon Sep 17 00:00:00 2001
+From: Strata gfx803 <gfx803@localhost>
+Date: Thu, 17 Dec 2026 12:29:02 +0100
+Subject: [PATCH 10/14] gfx803: let run_tree take a layer split
+
+run_tree refused this box's production shape outright: `next_ != nullptr || lb_ > 0` printed
+"verify: run_tree requires a single-GPU verifier", so on two RX 580s with layer_split 21 tree
+verification could never run whatever else got built on top of it.
+
+The refusal was over-cautious rather than wrong. Every stage allocates its own tree buffers
+(init(): d_tree_parent_, d_tree_anc_, step_tree_attn_ at verify.cpp:1468-1470, one set per device)
+and record_window fills each stage's from that stage's own active_tree_, so a split is legal
+provided the plan is installed on EVERY stage before run() recurses into next_. It was not: the
+guard set `this->active_tree_` only, which would have left the second card recording the LINEAR
+masks - silently wrong rows on the half of the layers that lives on GPU 1. That is the reason
+refusing beat what the code actually did, and the reason the fix is to install the plan along the
+chain (and clear it along the chain) rather than to delete the check. The PLE weight test was the
+constraint that was real, so it stays, now run per stage.
+
+Layer indexing is shared with the linear path rather than duplicated: the tree branches
+(tree_rec_ at 2207/2478/2630/2961/3341) sit inside the same per-layer loop that already honours
+lb_, so removing `lb_ > 0` does not put a second, unreviewed layer-base arithmetic in charge.
+
+Not yet exercisable end to end, and said plainly: no tree window can reach a split until the
+pipelined serve loop builds plans at all. What is verified here is the source-level argument above
+plus chain-shaped windows running clean on a single stage; a two-card tree run is still owed.
+
+(cherry picked from commit e38fca5b493313338d43199b566bbdf631a566c8)
+---
+ engine/src/core/verify.cpp | 33 ++++++++++++++++++++-------------
+ 1 file changed, 20 insertions(+), 13 deletions(-)
+
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index 049317e4f..c903a8b39 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -6573,21 +6573,28 @@ bool Verifier::run_tree(int T, const strata::spec::TreePlan& tree, int64_t pos0,
+         err = "verify: run_tree T out of range [2, 8]";
+         return false;
+     }
+-    if (next_ != nullptr || lb_ > 0) {
+-        err = "verify: run_tree requires a single-GPU verifier";
+-        return false;
+-    }
+-    if (ss_->ple.ready() &&
+-        ((ss_->ple.w.key_bf16 == nullptr && ss_->ple.w.key_native_data == nullptr) ||
+-         ss_->ple.w.value_bf16 == nullptr)) {
+-        err = "verify: run_tree requires BF16 or native PLE key and BF16 value weights";
+-        return false;
++    // A layer split is legal for a tree: every stage allocates its own tree buffers (init(): d_tree_parent_,
++    // d_tree_anc_, step_tree_attn_) and record_window fills each stage's from that stage's active_tree_. So the
++    // plan has to be installed on EVERY stage of the chain before run() recurses into it - installing it on the
++    // first stage only would leave the later stages recording the LINEAR masks, i.e. silently wrong rows on the
++    // half of the layers that sits on the second card (which is why this used to refuse a split outright).
++    Verifier* chain[8];
++    int nchain = 0;
++    for (Verifier* v = this; v != nullptr && nchain < 8; v = v->next_) chain[nchain++] = v;
++    for (int i = 0; i < nchain; ++i) {
++        const SessionState& s = *chain[i]->ss_;
++        if (s.ple.ready() &&
++            ((s.ple.w.key_bf16 == nullptr && s.ple.w.key_native_data == nullptr) || s.ple.w.value_bf16 == nullptr)) {
++            err = "verify: run_tree requires BF16 or native PLE key and BF16 value weights";
++            return false;
++        }
+     }
+     struct Guard {
+-        const strata::spec::TreePlan*& slot;
+-        ~Guard() { slot = nullptr; }
+-    } g{active_tree_};
+-    active_tree_ = &tree;
++        Verifier** c;
++        int n;
++        ~Guard() { for (int i = 0; i < n; ++i) c[i]->active_tree_ = nullptr; }
++    } g{chain, nchain};
++    for (int i = 0; i < nchain; ++i) chain[i]->active_tree_ = &tree;
+     return run(T, tree.tok, pos0, pool, user, out, err);
+ #endif
+ }
+-- 
+2.43.0
+

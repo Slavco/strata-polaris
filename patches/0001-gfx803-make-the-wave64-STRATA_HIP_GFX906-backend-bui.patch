@@ -1,7 +1,7 @@
 From 403b39d601b3ec8fbbd01fc634e034cdfbc63d1e Mon Sep 17 00:00:00 2001
 From: Strata gfx803 <gfx803@localhost>
 Date: Mon, 14 Dec 2026 07:22:40 +0100
-Subject: [PATCH 01/15] gfx803: make the wave64 (STRATA_HIP_GFX906) backend
+Subject: [PATCH 01/14] gfx803: make the wave64 (STRATA_HIP_GFX906) backend
  build and link on ROCm 5.7
 
 Local port so Strata runs on 2x Radeon RX 580 (gfx803, wave64) with ROCm 5.7,

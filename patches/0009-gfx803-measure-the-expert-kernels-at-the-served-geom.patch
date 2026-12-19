@@ -1,0 +1,148 @@
+From 0c6b292d658a734b5d27d48636d434860299e749 Mon Sep 17 00:00:00 2001
+From: Strata gfx803 <gfx803@localhost>
+Date: Thu, 17 Dec 2026 00:46:40 +0100
+Subject: [PATCH 09/14] gfx803: measure the expert kernels at the served
+ geometry, and price the two knobs
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The project had been pricing "the expert kernels" by counting graph nodes and by dividing a window's
+bytes by its wall time. Neither is a roofline. This adds the instrument and uses it.
+
+A1 — expdec_bench_q4: the engine's own expdec_bench (per-phase timing of native_expert_grouped on cold
+rotating blobs, with a bitwise reference check) parameterised by build definition and built at the
+served geometry (n_embd 2048, n_ff 512, top-8, windows to T=8). The defaults for expdec_bench are
+unchanged. Measured at T=3 with 22 groups (the production window), on the production kernels:
+
+    10/10 Q2_K   480 us   gu 252 (60 GB/s)  down 222 (34 GB/s)
+    42/10        398 us   gu 175 (74)       down 223 (34)
+    42/12        452 us   gu 175 (74)       down 276 (47)
+    11/11 Q3_K   800 us   gu 455 (44)       down 365 (27)
+    21/21 IQ3_S  647 us   gu 414 (48)       down 243 (41)
+
+So the expert family is ~480 us a layer-window, i.e. ~37-45% of a ~27 ms stage, and down is the weak
+phase everywhere. Reproducibility across two builds of the same kernel: +-0.6% (a far better floor than
+any end-to-end measurement on this box).
+
+Two knobs, both measured on that harness and both left at the shipped value:
+
+STRATA_EXP_OCC (new) — every LDS expert kernel compiles to 197-256 VGPRs, which on GCN fits exactly ONE
+256-thread block a CU: 4 of the 40 waves (10% occupancy). The CUDA reflex is __launch_bounds__(256, 2)
+(minnctapersm / -maxrregcount) to buy latency hiding. It is a LOSS: down 222 -> 368 us (Q2_K), 243 -> 340
+(IQ3_S), gate/up unchanged. These kernels are instruction-level-parallelism bound; the 197-256 VGPRs are
+the eight in-flight loads they live on. Default 1, with the measurement written into the source.
+
+STRATA_DOWN_SUB8_16 (new) — at n_ff 512 the down rows give n_items = 16, i.e. 16 lanes a row and ONE
+32-weight chunk a lane, so a lane's three loads are followed by s_waitcnt vmcnt(0) with nothing to
+overlap — which is why down sits at 34 GB/s. The 8-lane mapping puts two independent chunks in each lane:
+down 222 -> 209 us (Q2_K, -5.8%), 276 -> 162 (Q2_0, -41%), 243 -> 188 (IQ3_S, -22%), every pair better,
+q4_check 4/4. But the end-to-end bracket (bench_interactive, 3 rounds: 29.1 / 29.3 / 30.0 tok/s) is inside
+the +-1 tok/s floor — a real kernel win with no box win, so it defaults OFF and is worth enabling for a
+Q2_0-heavy or IQ3_S pack.
+
+(cherry picked from commit 1dddc84d13991bf452bc656f2aaa1bcf64ffd377)
+---
+ engine/CMakeLists.txt                 |  6 +++++
+ engine/src/kernels/cuda/iq_kernels.cu | 32 ++++++++++++++++++++++++++-
+ engine/src/kernels/expdec_bench.cpp   | 16 +++++++++++++-
+ 3 files changed, 52 insertions(+), 2 deletions(-)
+
+diff --git a/engine/CMakeLists.txt b/engine/CMakeLists.txt
+index fd09581cf..eca08b9f4 100644
+--- a/engine/CMakeLists.txt
++++ b/engine/CMakeLists.txt
+@@ -944,6 +944,12 @@ if(STRATA_NATIVE_EXPERTS)
+     add_executable(expdec_bench EXCLUDE_FROM_ALL src/kernels/expdec_bench.cpp)
+     target_include_directories(expdec_bench PRIVATE ${_strata_gpu_include_directories})
+     target_link_libraries(expdec_bench PRIVATE strata_kernels ${_strata_gpu_runtime_target})
++    # the same harness at the q4_lite geometry the RX 580 build serves (n_embd 2048, n_ff 512, top-8, windows to T=8):
++    # the expert kernels a decode window actually runs, per phase, in GB/s and in % of the card's DRAM peak
++    add_executable(expdec_bench_q4 EXCLUDE_FROM_ALL src/kernels/expdec_bench.cpp)
++    target_include_directories(expdec_bench_q4 PRIVATE ${_strata_gpu_include_directories})
++    target_link_libraries(expdec_bench_q4 PRIVATE strata_kernels ${_strata_gpu_runtime_target})
++    target_compile_definitions(expdec_bench_q4 PRIVATE STRATA_BENCH_EMBD=2048 STRATA_BENCH_FF=512 STRATA_BENCH_TOP=8 STRATA_BENCH_MAXT=8)
+     if(STRATA_BUILD_TESTS AND STRATA_ENABLE_CUDA)
+       # Unsloth UD-Q4_K_XL's three expert pairs (and Q8_0 alone, its embedding) on synthetic ggml-quantized weights
+       # at 2560/640: GPU and CPU experts against the float reference, GPU dequantizers against to_float.
+diff --git a/engine/src/kernels/cuda/iq_kernels.cu b/engine/src/kernels/cuda/iq_kernels.cu
+index ffca5c00c..742241262 100644
+--- a/engine/src/kernels/cuda/iq_kernels.cu
++++ b/engine/src/kernels/cuda/iq_kernels.cu
+@@ -6878,8 +6878,27 @@ template<int SG> struct DotG<40, SG> { __device__ static __forceinline__ float f
+ constexpr int LDS_RB = 64;    // gate/up rows per block (4 R2 passes of 16)
+ constexpr int LDS_NT = 4;     // entries whose activations sit in LDS at once
+ 
++// OCCUPANCY (gfx803 / every GCN): the LDS expert kernels compile to 197-256 VGPRs, and a 64-lane wave
++// with N VGPRs occupies N*64 of a SIMD's 16384 registers -- so at 197 VGPRs exactly ONE 256-thread block
++// fits a CU: 4 of the 40 waves it could hold (10%). These kernels are memory-latency-bound (they run at
++// ~30-50 GB/s of ~280), so the wave count IS the throughput: asking the allocator for k blocks a CU caps
++// VGPRs at 16384/(64*4*k) (2 => 128, 3 => 85) and buys latency hiding with a few spills.
++// MEASURED 2026-12-16 (expdec_bench_q4, T=3, 22 groups): 2 blocks a CU is a LOSS -- down 222 -> 368 us
++// (Q2_K), 647 -> 1118 us (IQ3_S), while gate/up is unchanged. So these kernels are NOT occupancy-bound:
++// the 197-256 VGPRs buy the instruction-level parallelism (8 loads in flight per item) that the 4 waves
++// live on, and halving them costs more than the extra waves win. 1 is the shipped value; 2 and 3 stay
++// reachable for other shapes, and STRATA_EXP_OCC=1 documents the pre-tuning budget. NT=512 keeps 1 block
++// (a 512-thread block is already 8 waves and cannot fit twice).
++#ifndef STRATA_EXP_OCC
++#define STRATA_EXP_OCC 1
++#endif
++#define STRATA_LDS_BLOCKS(NT) ((NT) == 256 ? STRATA_EXP_OCC : 1)
++#ifndef STRATA_DOWN_SUB8_16
++#define STRATA_DOWN_SUB8_16 0
++#endif
++
+ template<int TG, int SG, bool TI = false>
+-__global__ void __launch_bounds__(256) native_gu_lds_kernel(const unsigned long long* __restrict__ grp_ptr,
++__global__ void __launch_bounds__(256, STRATA_LDS_BLOCKS(256)) native_gu_lds_kernel(const unsigned long long* __restrict__ grp_ptr,
+                                                             const int32_t* __restrict__ grp_start,
+                                                             const int32_t* __restrict__ n_groups,
+                                                             const int32_t* __restrict__ ent_tok,
+@@ -7035,6 +7054,17 @@ __global__ void __launch_bounds__(NT) native_down_lds_kernel(const unsigned long
+     constexpr bool kDownSplit = kSplit<TD> || (TD == 7);
+     constexpr bool kCanSub8 = kDownSplit && (TD != 8);
+     constexpr bool kCanSub16 = kSplit<TD> && (TD != 40 && TD != 42 && TD != 20);
++    // A4 (STRATA_DOWN_SUB8_16, measured 2026-12-16 with expdec_bench_q4): the K-quant down rows at n_ff 512
++    // give n_items = 16, i.e. 16 lanes a row
++    // and ONE 32-weight chunk a lane -- so the per-row fixed cost (the block's dm/scales, the 16-lane
++    // reduction, the store) is paid for 32 weights of work. The 8-lane mapping puts TWO chunks in each
++    // lane and 32 rows in a pass: half the reductions and half the scale loads per byte, and a 3-step
++    // reduction instead of 4. Same arithmetic per (row, entry); the fp32 addition order differs.
++    // RESULT (T=3, 22 groups): down 222 -> 209 us (Q2_K, -5.8%), 276 -> 162 (Q2_0/Q2_0, -41%),
++    // 243 -> 188 (IQ3_S, -22%), all pairs better, q4_check 4/4 -- but the end-to-end bracket
++    // (29.1 / 29.3 / 30.0 tok/s, bench_interactive, 3 rounds) is inside the +-1 tok/s floor, because the
++    // down phase is ~6% of one phase of a window. Left OFF by default: real kernel win, no box win.
++    // Turn it on for a build that serves Q2_0-heavy or IQ3_S packs.
+     const bool use_sub8 = NT == 256 && kCanSub8 && (n_items == 40 || n_items == 20 || n_items == 24 ||
+                                      (NV16_SUB8 && TD == 40 && n_items == 16) ||
+                                      (R97_SUB8 && (TD == 10 || TD == 11 || TD == 21 || TD == 23 || TD == 42) && n_items == 16));
+diff --git a/engine/src/kernels/expdec_bench.cpp b/engine/src/kernels/expdec_bench.cpp
+index 5519fcd60..64412c40d 100644
+--- a/engine/src/kernels/expdec_bench.cpp
++++ b/engine/src/kernels/expdec_bench.cpp
+@@ -48,7 +48,21 @@ namespace K = strata::kernels;
+ 
+ namespace {
+ 
+-constexpr int kEmbd = 2560, kFf = 640, kTop = 10, kMaxT = 4;
++// The geometry is a build definition, so the same harness can measure another model's shape without a fork
++// (STRATA_BENCH_EMBD / _FF / _TOP / _MAXT; the defaults are the 2560/640 top-10 model).
++#ifndef STRATA_BENCH_EMBD
++#define STRATA_BENCH_EMBD 2560
++#endif
++#ifndef STRATA_BENCH_FF
++#define STRATA_BENCH_FF 640
++#endif
++#ifndef STRATA_BENCH_TOP
++#define STRATA_BENCH_TOP 10
++#endif
++#ifndef STRATA_BENCH_MAXT
++#define STRATA_BENCH_MAXT 4
++#endif
++constexpr int kEmbd = STRATA_BENCH_EMBD, kFf = STRATA_BENCH_FF, kTop = STRATA_BENCH_TOP, kMaxT = STRATA_BENCH_MAXT;
+ constexpr int kMaxEntries = kMaxT * kTop;
+ 
+ struct Pair { int gu, d; };
+-- 
+2.43.0
+

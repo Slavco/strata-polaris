@@ -3,7 +3,7 @@ name: strata-release
 description: >
   Cut, verify and deploy the Strata-on-Polaris release in ./release/. Use whenever the engine tip moves,
   a patch is added, a release tool or doc changes, or someone asks "is the release still the thing we
-  measured?" Covers the 15-patch series regeneration, the tree-hash proof, manifest.sha256, the four
+  measured?" Covers the 14-patch series regeneration, the tree-hash proof, manifest.sha256, the four
   deployed copies, deploy_release.sh, the audit gate, and the drift traps this project has actually hit.
 ---
 
@@ -31,8 +31,8 @@ scripts. The **four copies** and `deploy_release.sh` are how the maintainer ship
 | release | **Release 5** (the one-GPU release; engine unchanged from release 4) |
 | engine branch | **`gfx803-0234`** in `$WORK/strata-pr8648` |
 | base | **`eb6613fa6`** = upstream `main` at **Strata 0.2.34** (tag `v0.2.34`, engine **0.1.84**) — **no fork merge** |
-| tip | **`c1d60ca4d`** |
-| commits since base | **15** |
+| tip | **`df340ad55`** |
+| commits since base | **14** |
 | patch series | `release/patches/0001..0015` + `strata_rocm57_shim.h` |
 | manifest | **61 files** (`release/manifest.sha256`) — includes `bin/`, `skills/` (depth 3), `REFERENCE.md`, `AGENTS.md` |
 | prebuilt engine | `release/bin/`: `strata` (gfx803 wave64, q4_lite), `strata-vision`, `BUILD.json`, `SHA256SUMS`, `ldd.txt`, `verify_bin.sh`, `README.md`; installed by `04 --use-prebuilt` |

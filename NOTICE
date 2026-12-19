@@ -11,7 +11,7 @@ contains is **not ours**; this file says exactly what is.
 | licence | **MIT** — `Copyright (c) 2026 Niko1221 and the Strata contributors` (the full text is in `LICENSE`) |
 | pinned commit | **`eb6613fa6`** = tag **`v0.2.34`** (Strata 0.2.34, engine 0.1.84) |
 
-`patches/0001..0015` are modifications of that source tree, applied with `git am` by `03_get_strata.sh`. They
+`patches/0001..0014` are modifications of that source tree, applied with `git am` by `03_get_strata.sh`. They
 are distributed under the same MIT licence, with the upstream copyright notice retained.
 
 `bin/strata` and `bin/strata-vision` are **compiled builds of that MIT-licensed source tree plus the patches
@@ -20,7 +20,7 @@ in `patches/`**. The exact source is reproducible from public sources:
 ```sh
 git clone https://github.com/Niko1221/Strata && cd Strata
 git checkout eb6613fa6
-git am -3 <this release>/patches/0*.patch        # 15/15 apply cleanly; tools/verify_release_series.sh proves it
+git am -3 <this release>/patches/0*.patch        # 14/14 apply cleanly; tools/verify_release_series.sh proves it
 ```
 
 `tools/verify_release_series.sh` rebuilds that tree in a throwaway worktree and compares its **tree hash** —
